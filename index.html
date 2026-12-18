@@ -1,0 +1,1017 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Desofuscador de Scripts Python — Kodi Addons</title>
+<style>
+  :root {
+    --bg: #0f1117;
+    --panel: #181b24;
+    --border: #2a2f3d;
+    --text: #e6e8ef;
+    --muted: #8b93a7;
+    --accent: #4f8cff;
+    --accent-hover: #6ba0ff;
+    --success: #3ecf8e;
+    --warn: #f0b429;
+    --error: #ff5c5c;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    line-height: 1.5;
+  }
+  header {
+    padding: 24px 20px;
+    border-bottom: 1px solid var(--border);
+    background: var(--panel);
+  }
+  header h1 {
+    margin: 0 0 6px;
+    font-size: 1.4rem;
+    font-weight: 600;
+  }
+  header p {
+    margin: 0;
+    color: var(--muted);
+    font-size: 0.9rem;
+  }
+  main {
+    max-width: 960px;
+    margin: 0 auto;
+    padding: 24px 20px 60px;
+  }
+  .card {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 20px;
+    margin-bottom: 20px;
+  }
+  .card h2 {
+    margin: 0 0 14px;
+    font-size: 1rem;
+    font-weight: 600;
+  }
+  .row {
+    display: flex;
+    gap: 12px;
+    flex-wrap: wrap;
+    align-items: center;
+  }
+  input[type="file"] {
+    color: var(--muted);
+    font-size: 0.9rem;
+  }
+  input[type="file"]::file-selector-button {
+    background: var(--border);
+    color: var(--text);
+    border: none;
+    padding: 8px 14px;
+    border-radius: 6px;
+    cursor: pointer;
+    margin-right: 12px;
+  }
+  button {
+    background: var(--accent);
+    color: #fff;
+    border: none;
+    padding: 10px 18px;
+    border-radius: 6px;
+    font-size: 0.9rem;
+    font-weight: 500;
+    cursor: pointer;
+    transition: background 0.15s;
+  }
+  button:hover:not(:disabled) { background: var(--accent-hover); }
+  button:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+  button.secondary {
+    background: var(--border);
+    color: var(--text);
+  }
+  button.secondary:hover:not(:disabled) { background: #363c4d; }
+  .status {
+    font-size: 0.85rem;
+    color: var(--muted);
+    margin-top: 10px;
+  }
+  .status.ok { color: var(--success); }
+  .status.err { color: var(--error); }
+  .status.warn { color: var(--warn); }
+  pre {
+    background: #0b0d12;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 14px;
+    overflow: auto;
+    max-height: 420px;
+    font-size: 0.8rem;
+    line-height: 1.45;
+    white-space: pre-wrap;
+    word-break: break-word;
+    margin: 0;
+  }
+  #log {
+    color: var(--muted);
+    max-height: 260px;
+  }
+  .checkbox-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: 12px;
+    font-size: 0.85rem;
+    color: var(--muted);
+  }
+  .checkbox-row input[type="checkbox"] {
+    accent-color: var(--accent);
+    width: 16px;
+    height: 16px;
+  }
+  footer {
+    text-align: center;
+    color: var(--muted);
+    font-size: 0.8rem;
+    padding: 20px;
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>Desofuscador de Scripts Python</h1>
+  <p>Carregue um script Python ofuscado (ex.: addons do Kodi) e baixe a versão desofuscada. Todo o processamento acontece no seu navegador.</p>
+</header>
+
+<main>
+  <div class="card">
+    <h2>1. Selecione o arquivo</h2>
+    <div class="row">
+      <input type="file" id="fileInput" accept=".py,.txt">
+      <button id="decodeBtn" disabled>Desofuscar</button>
+      <button id="clearBtn" class="secondary" disabled>Limpar</button>
+    </div>
+    <div id="status" class="status">Aguardando seleção de arquivo…</div>
+  </div>
+
+  <div class="card">
+    <h2>2. Log de execução</h2>
+    <pre id="log">Nenhuma execução ainda.</pre>
+  </div>
+
+  <div class="card">
+    <h2>3. Resultado</h2>
+    <pre id="result">Nenhum resultado ainda.</pre>
+    <div class="row" style="margin-top:14px;">
+      <button id="downloadBtn" disabled>Baixar script desofuscado</button>
+    </div>
+    <div class="checkbox-row">
+      <input type="checkbox" id="keepOriginalName" checked>
+      <label for="keepOriginalName">Manter o nome original do arquivo (para substituir na pasta do addon)</label>
+    </div>
+    <div id="downloadInfo" class="status"></div>
+  </div>
+</main>
+
+<footer>
+  Processamento 100% local via Pyodide (WebAssembly). Nenhum arquivo é enviado a servidores.
+</footer>
+
+<script src="https://cdn.jsdelivr.net/pyodide/v0.26.2/full/pyodide.js"></script>
+<script>
+let pyodide = null;
+let decodedContent = null;
+let originalFilename = 'decoded.py';
+let decodedFilename = 'decoded.py';
+
+const fileInput = document.getElementById('fileInput');
+const decodeBtn = document.getElementById('decodeBtn');
+const clearBtn = document.getElementById('clearBtn');
+const downloadBtn = document.getElementById('downloadBtn');
+const statusEl = document.getElementById('status');
+const logEl = document.getElementById('log');
+const resultEl = document.getElementById('result');
+const keepOriginalName = document.getElementById('keepOriginalName');
+const downloadInfo = document.getElementById('downloadInfo');
+
+function setStatus(msg, cls = '') {
+  statusEl.textContent = msg;
+  statusEl.className = 'status' + (cls ? ' ' + cls : '');
+}
+
+function appendLog(msg) {
+  if (logEl.textContent === 'Nenhuma execução ainda.') logEl.textContent = '';
+  logEl.textContent += msg + '\n';
+  logEl.scrollTop = logEl.scrollHeight;
+}
+
+function updateDownloadInfo() {
+  if (!decodedContent) {
+    downloadInfo.textContent = '';
+    return;
+  }
+  const name = keepOriginalName.checked ? originalFilename : decodedFilename;
+  downloadInfo.textContent = 'Será baixado como: ' + name;
+}
+
+keepOriginalName.addEventListener('change', updateDownloadInfo);
+
+const DECODE_SCRIPT = String.raw`
+import sys
+import builtins
+import types
+import os
+import zlib
+import base64
+import codecs
+import binascii
+import re
+import ast
+import importlib
+import inspect
+import collections
+import collections.abc
+import time
+from functools import wraps
+
+# ---------- guarda originais UMA VEZ ----------
+if not hasattr(builtins, '_df_orig_compile'):
+    builtins._df_orig_compile = builtins.compile
+    builtins._df_orig_exec = builtins.exec
+    builtins._df_orig_import = builtins.__import__
+    builtins._df_orig_zlib_decompress = zlib.decompress
+    builtins._df_orig_b64decode = base64.b64decode
+
+orig_compile = builtins._df_orig_compile
+orig_exec = builtins._df_orig_exec
+orig_import = builtins._df_orig_import
+orig_zlib_decompress = builtins._df_orig_zlib_decompress
+orig_b64decode = builtins._df_orig_b64decode
+
+# ---------- captura de payload ----------
+final_payload = None
+decoded_strings = []
+captured_code = []
+all_decoded_payloads = []
+_import_depth = 0
+_exec_depth = 0
+_exec_start_time = 0
+_MAX_EXEC_SECONDS = 8
+
+def reset_state():
+    global final_payload, all_decoded_payloads, _import_depth, _exec_depth, _exec_start_time
+    final_payload = None
+    all_decoded_payloads = []
+    decoded_strings.clear()
+    captured_code.clear()
+    _import_depth = 0
+    _exec_depth = 0
+    _exec_start_time = 0
+    builtins.compile = orig_compile
+    builtins.exec = orig_exec
+    builtins.__import__ = orig_import
+    zlib.decompress = orig_zlib_decompress
+    base64.b64decode = orig_b64decode
+
+def install_hooks():
+    zlib.decompress = hook_zlib_decompress
+    base64.b64decode = hook_b64decode
+    builtins.compile = hook_compile
+    builtins.exec = hook_exec
+    builtins.__import__ = hook_import
+
+def hook_zlib_decompress(data, *args, **kwargs):
+    try:
+        result = orig_zlib_decompress(data, *args, **kwargs)
+        try:
+            decoded = result.decode('utf-8', errors='ignore')
+            if any(k in decoded for k in ['import ', 'def ', 'class ', 'from ', 'exec(', '__name__']):
+                decoded_strings.append(('zlib', decoded))
+                captured_code.append(decoded)
+                all_decoded_payloads.append(decoded)
+                print(f"[zlib] {len(decoded)} caracteres")
+        except Exception:
+            pass
+        return result
+    except Exception:
+        return orig_zlib_decompress(data, *args, **kwargs)
+
+def hook_b64decode(data, *args, **kwargs):
+    try:
+        result = orig_b64decode(data, *args, **kwargs)
+        try:
+            decoded = result.decode('utf-8', errors='ignore')
+            if any(k in decoded for k in ['import ', 'def ', 'class ', 'from ', 'exec(', '__name__']):
+                decoded_strings.append(('base64', decoded))
+                captured_code.append(decoded)
+                all_decoded_payloads.append(decoded)
+                print(f"[base64] {len(decoded)} caracteres")
+        except Exception:
+            pass
+        return result
+    except Exception:
+        return orig_b64decode(data, *args, **kwargs)
+
+# ---------- decodificadores ----------
+def kodi_decode(b64_inverted):
+    try:
+        b64_normal = b64_inverted[::-1]
+        raw = orig_b64decode(b64_normal)
+        decompressed = orig_zlib_decompress(raw)
+        return decompressed.decode('utf-8', errors='ignore')
+    except Exception as e:
+        print(f"[kodi] erro: {e}")
+        return None
+
+def xor_decode_with_key(b64_data, key):
+    try:
+        raw = orig_b64decode(b64_data)
+        key_bytes = key.encode('latin-1') if isinstance(key, str) else key
+        result = ''.join(
+            chr(b ^ key_bytes[i % len(key_bytes)])
+            for i, b in enumerate(raw)
+        )
+        return result
+    except Exception as e:
+        print(f"[xor] erro: {e}")
+        return None
+
+def decode_hex_escapes(code):
+    if not code:
+        return code
+    try:
+        decoded = re.sub(
+            r'\\x([0-9a-fA-F]{2})',
+            lambda m: chr(int(m.group(1), 16)),
+            code
+        )
+        if decoded != code:
+            print(f"[hex] strings hex decodificadas ({len(code)} -> {len(decoded)} caracteres)")
+        return decoded
+    except Exception as e:
+        print(f"[hex] erro: {e}")
+        return code
+
+# ---------- deteccao de padroes ----------
+def find_kodi_exec_payloads(source):
+    matches = re.findall(
+        r"exec\(\(_\)\(b(['\"])(.+?)\1\)\)",
+        source,
+        re.DOTALL
+    )
+    return [m[1] for m in matches]
+
+def find_xor_key_payloads(source):
+    results = []
+    key_patterns = [
+        r"_k\s*=\s*(['\"])([^'\"]+)\1",
+        r"_k\s*=\s*b(['\"])([^'\"]+)\1",
+    ]
+    keys = []
+    for kp in key_patterns:
+        for m in re.finditer(kp, source):
+            keys.append(m.group(2))
+    if not keys:
+        return results
+
+    b64_patterns = [
+        r"bytearray\s*\(\s*base64\.b64decode\s*\(\s*(['\"])([^'\"]+)\1\s*\)\s*\)",
+        r"_b\s*=\s*base64\.b64decode\s*\(\s*(['\"])([^'\"]+)\1\s*\)",
+    ]
+    b64_datas = []
+    for bp in b64_patterns:
+        for m in re.finditer(bp, source, re.DOTALL):
+            b64_datas.append(m.group(2))
+
+    if not b64_datas:
+        return results
+
+    for key in keys:
+        for b64_data in b64_datas:
+            results.append((b64_data, key))
+
+    return results
+
+def decode_xor_payloads(source):
+    results = []
+    for b64_data, key in find_xor_key_payloads(source):
+        decoded = xor_decode_with_key(b64_data, key)
+        if decoded and len(decoded) > 50:
+            print(f"[xor] payload decodificado com chave '{key}': {len(decoded)} caracteres")
+            results.append(decoded)
+    return results
+
+def is_still_obfuscated(code):
+    if not code:
+        return False
+    head = code[:2000]
+    return (
+        bool(re.search(r"exec\(\(_\)\(b['\"]", head))
+        or bool(re.search(r"_k\s*=\s*['\"]", head))
+        or ('base64.b64decode' in head and 'zlib.decompress' in head)
+    )
+
+# ---------- estrategia 1: Kodi puro ----------
+def strategy_kodi(source, max_layers=20):
+    current = source
+    last = None
+    for layer in range(1, max_layers + 1):
+        payloads = find_kodi_exec_payloads(current)
+        if not payloads:
+            break
+        decoded_any = False
+        for b64_inv in payloads:
+            decoded = kodi_decode(b64_inv)
+            if decoded and len(decoded) > 50:
+                print(f"[kodi] camada {layer}: {len(decoded)} caracteres")
+                last = decoded
+                current = decoded
+                decoded_any = True
+                break
+        if not decoded_any:
+            break
+        if not is_still_obfuscated(current):
+            print(f"[kodi] codigo final na camada {layer}")
+            return current
+    return last
+
+# ---------- estrategia 2: XOR com chave ----------
+def strategy_xor(source, max_layers=20):
+    current = source
+    last = None
+    for layer in range(1, max_layers + 1):
+        results = decode_xor_payloads(current)
+        if not results:
+            break
+        decoded = max(results, key=len)
+        print(f"[xor] camada {layer}: {len(decoded)} caracteres")
+        last = decoded
+        current = decoded
+        if not is_still_obfuscated(current):
+            print(f"[xor] codigo final na camada {layer}")
+            return current
+    return last
+
+# ---------- estrategia 3: execucao controlada ----------
+def strategy_exec(source, max_layers=5):
+    current = source
+    last = None
+    for layer in range(1, max_layers + 1):
+        print(f"[exec] camada {layer}: executando...")
+        all_decoded_payloads.clear()
+        captured_code.clear()
+        decoded_strings.clear()
+        final_payload = None
+        _exec_depth = 0
+        _exec_start_time = time.time()
+
+        sys.argv = ["__main__", "1", "plugin://dummy", "?action=test", ""]
+        try:
+            compiled_code = orig_compile(current, '<string>', 'exec')
+            orig_exec(compiled_code, shared_globals)
+        except SystemExit:
+            pass
+        except Exception as e:
+            print(f"[exec] execucao interrompida: {e}")
+
+        cand = [
+            p for p in all_decoded_payloads
+            if not p.lstrip().startswith('"""HTML character entity')
+            and not p.lstrip().startswith('"""HTTP')
+            and not p.lstrip().startswith('"""Generic')
+        ]
+        if final_payload and len(final_payload) > 100:
+            cand.append(final_payload)
+        if not cand:
+            print(f"[exec] nenhuma camada {layer} capturada.")
+            break
+
+        decoded = max(cand, key=len)
+        print(f"[exec] camada {layer}: {len(decoded)} caracteres")
+        last = decoded
+        current = decoded
+
+        if not is_still_obfuscated(current):
+            print(f"[exec] codigo final na camada {layer}")
+            return current
+    return last
+
+# ---------- simulacao route / router ----------
+class RouteDecorator:
+    def __init__(self, *args, **kwargs):
+        self.args = args
+        self.kwargs = kwargs
+        self.route_path = args[0] if args else None
+
+    def __call__(self, func):
+        @wraps(func)
+        def wrapper(*a, **kw):
+            return func(*a, **kw)
+        route_name = self.route_path or func.__name__
+        if not hasattr(sys.modules['__main__'], '_routes'):
+            sys.modules['__main__']._routes = {}
+        sys.modules['__main__']._routes[route_name] = func
+        setattr(sys.modules['__main__'], func.__name__, func)
+        return wrapper
+
+class RouterSimulator:
+    def __init__(self, *args, **kwargs):
+        self.args = args
+        self.kwargs = kwargs
+        self.routes = {}
+
+    def __call__(self, *args, **kwargs):
+        return RouteDecorator(*args, **kwargs)
+
+    def add_route(self, path, func):
+        self.routes[path] = func
+
+    def get_route(self, path):
+        return self.routes.get(path)
+
+    def __getattr__(self, name):
+        def decorator(*args, **kwargs):
+            return RouteDecorator(*args, **kwargs)
+        return decorator
+
+router_instance = RouterSimulator()
+
+def router(*args, **kwargs):
+    if args and callable(args[0]):
+        func = args[0]
+        @wraps(func)
+        def wrapper(*a, **kw):
+            return func(*a, **kw)
+        return wrapper
+    return RouteDecorator(*args, **kwargs)
+
+def route(*args, **kwargs):
+    if args and callable(args[0]):
+        func = args[0]
+        @wraps(func)
+        def wrapper(*a, **kw):
+            return func(*a, **kw)
+        return wrapper
+    return RouteDecorator(*args, **kwargs)
+
+# ---------- stub de modulos ----------
+class DummyModule(types.ModuleType):
+    def __init__(self, name="dummy"):
+        super().__init__(name)
+        self._name = name
+        self.__path__ = []
+        self.__all__ = []
+        self.__file__ = ""
+        self.__loader__ = None
+        self.__package__ = name.split('.')[0] if '.' in name else name
+
+    def __getattr__(self, name):
+        if name == "abc" and self._name == "collections":
+            return collections.abc
+        if name == "router":
+            return router
+        if name == "route":
+            return route
+        if name == "namedtuple":
+            return collections.namedtuple
+        if name in ["Sequence", "MutableSequence", "Iterable", "Iterator", "Callable"]:
+            if hasattr(collections.abc, name):
+                return getattr(collections.abc, name)
+        dummy = DummyModule(f"{self._name}.{name}")
+        setattr(self, name, dummy)
+        return dummy
+
+    def __call__(self, *args, **kwargs):
+        return self
+
+    def __getitem__(self, key):
+        return self
+
+    def __iter__(self):
+        return iter(())
+
+    def __str__(self):
+        return ""
+
+    def __repr__(self):
+        return ""
+
+    def __int__(self):
+        return 0
+
+    def __float__(self):
+        return 0.0
+
+    def __bool__(self):
+        return False
+
+    def __fspath__(self):
+        return ""
+
+    def __add__(self, other):
+        if isinstance(other, str):
+            return other
+        return ""
+
+    def __radd__(self, other):
+        if isinstance(other, str):
+            return other
+        return ""
+
+def install_stubs():
+    for m in ("xbmc", "xbmcaddon", "xbmcgui", "xbmcplugin", "xbmcvfs", "urllib2"):
+        sys.modules[m] = DummyModule(m)
+
+    kodi_six = DummyModule("kodi_six")
+    sys.modules["helper"] = DummyModule("helper")
+    sys.modules["helpers"] = DummyModule("helpers")
+    kodi_six.__path__ = []
+    kodi_six.xbmc = sys.modules["xbmc"]
+    kodi_six.xbmcaddon = sys.modules["xbmcaddon"]
+    kodi_six.xbmcgui = sys.modules["xbmcgui"]
+    kodi_six.xbmcplugin = sys.modules["xbmcplugin"]
+    kodi_six.xbmcvfs = sys.modules["xbmcvfs"]
+    sys.modules["kodi_six"] = kodi_six
+    sys.modules["kodi_six.xbmc"] = kodi_six.xbmc
+    sys.modules["kodi_six.xbmcaddon"] = kodi_six.xbmcaddon
+    sys.modules["kodi_six.xbmcgui"] = kodi_six.xbmcgui
+    sys.modules["kodi_six.xbmcplugin"] = kodi_six.xbmcplugin
+    sys.modules["kodi_six.xbmcvfs"] = kodi_six.xbmcvfs
+
+    requests_mod = DummyModule("requests")
+    requests_mod.__path__ = []
+    adapters_mod = DummyModule("requests.adapters")
+    adapters_mod.HTTPAdapter = DummyModule("HTTPAdapter")
+    requests_mod.adapters = adapters_mod
+    sys.modules["requests"] = requests_mod
+    sys.modules["requests.adapters"] = adapters_mod
+
+    route_module = DummyModule("route")
+    route_module.route = route
+    route_module.router = router
+    sys.modules["route"] = route_module
+
+    router_module = DummyModule("router")
+    router_module.router = router
+    router_module.route = route
+    sys.modules["router"] = router_module
+
+# ---------- ambiente compartilhado ----------
+_kodi_lambda = lambda __ : orig_zlib_decompress(orig_b64decode(__[::-1]))
+
+shared_globals = {
+    "__name__": "__main__",
+    "__file__": "/input.py",
+    "__builtins__": builtins.__dict__,
+    "final_payload": None,
+    "route": route,
+    "Router": RouterSimulator,
+    "router": router,
+    "_routes": {},
+    "collections": collections,
+    "collections_abc": collections.abc,
+    "_": _kodi_lambda,
+}
+
+# ---------- dump ----------
+def dump(source, label="PAYLOAD"):
+    global final_payload
+    if isinstance(source, bytes):
+        source = source.decode(errors="ignore")
+    final_payload = source
+    print(f"[dump] {label}: {len(source)} caracteres")
+    return source
+
+# ---------- hooks ----------
+def hook_compile(source, filename, mode, flags=0, dont_inherit=False, optimize=-1):
+    if not isinstance(source, (str, bytes)):
+        return orig_compile(source, filename, mode, flags, dont_inherit, optimize)
+
+    fname = str(filename).lower()
+    ignorar = (
+        "lib" in fname
+        or "site-packages" in fname
+        or "python" in fname
+        or "frozen" in fname
+        or fname.endswith(".pyc")
+        or fname.startswith("<frozen")
+    )
+    if ignorar:
+        return orig_compile(source, filename, mode, flags, dont_inherit, optimize)
+
+    relevante = (
+        fname == "/input.py"
+        or fname == "input.py"
+        or fname == "<string>"
+        or fname == "<exec>"
+        or fname == "<module>"
+    )
+    if not relevante:
+        return orig_compile(source, filename, mode, flags, dont_inherit, optimize)
+
+    if mode in ["exec", "eval"]:
+        source_decode = source.decode('utf-8', errors='ignore') if isinstance(source, bytes) else source
+        if any(k in source_decode for k in ['import ', 'def ', 'class ', 'from ', '__name__']):
+            clean_code = source_decode
+            if not ('exec(' in clean_code[:200] and 'base64' in clean_code[:200]):
+                dump(clean_code, "CODIGO FINAL DESOFUSCADO")
+                return orig_compile(source, filename, mode, flags, dont_inherit, optimize)
+
+    return orig_compile(source, filename, mode, flags, dont_inherit, optimize)
+
+def hook_exec(code, globals_=None, locals_=None):
+    global final_payload, _exec_depth, _exec_start_time
+    _exec_depth += 1
+    if _exec_depth > 8:
+        _exec_depth -= 1
+        return orig_exec(code, globals_ or shared_globals, locals_)
+    if _exec_start_time and (time.time() - _exec_start_time) > _MAX_EXEC_SECONDS:
+        print("[exec] limite de tempo atingido, interrompendo")
+        _exec_depth -= 1
+        return None
+    try:
+        if isinstance(code, (str, bytes)):
+            text = code.decode('utf-8', errors='ignore') if isinstance(code, bytes) else code
+            if not any(m in text[:200] for m in ['"""HTML character entity', '"""HTTP', '"""Generic']):
+                if len(text) > 100 and any(k in text for k in ['import ', 'def ', 'class ', 'from ']):
+                    clean_text = text
+                    if '_ = lambda' in clean_text and 'exec(' in clean_text:
+                        print("[exec] camada de ofuscacao com XOR detectada")
+                        try:
+                            b64_match = re.search(r"base64\.b64decode\(['\"]([^'\"]+)['\"]\)", clean_text)
+                            key_match = re.search(r",['\"]([^'\"]+)['\"]\)", clean_text)
+                            if b64_match and key_match:
+                                b64_data = b64_match.group(1)
+                                key = key_match.group(1)
+                                decoded_bytes = orig_b64decode(b64_data)
+                                decoded_str = decoded_bytes.decode('latin-1')
+                                xor_result = ''.join(
+                                    chr(ord(c) ^ ord(key[i % len(key)]))
+                                    for i, c in enumerate(decoded_str)
+                                )
+                                if any(k in xor_result for k in ['import ', 'def ', 'class ']):
+                                    print("[exec] camada XOR decodificada")
+                                    dump(xor_result, "CODIGO APOS XOR")
+                                    text = xor_result
+                        except Exception as e:
+                            print(f"[exec] erro XOR: {e}")
+                    if 'exec(' not in text[:200] and 'base64' not in text[:200]:
+                        dump(text, "PAYLOAD FINAL")
+        if isinstance(code, types.CodeType):
+            result = orig_exec(code, globals_ or shared_globals, locals_)
+        else:
+            try:
+                if isinstance(code, str):
+                    compiled = orig_compile(code, '<string>', 'exec')
+                    result = orig_exec(compiled, globals_ or shared_globals, locals_)
+                else:
+                    result = orig_exec(code, globals_ or shared_globals, locals_)
+            except Exception as e:
+                print(f"[exec] erro: {e}")
+                result = None
+        _exec_depth -= 1
+        return result
+    except Exception as e:
+        _exec_depth -= 1
+        raise
+
+def hook_import(name, globals=None, locals=None, fromlist=(), level=0):
+    global _import_depth
+    _import_depth += 1
+    if _import_depth > 10:
+        _import_depth -= 1
+        try:
+            return orig_import(name, globals, locals, fromlist, level)
+        except ImportError:
+            dummy = DummyModule(name)
+            sys.modules[name] = dummy
+            return dummy
+    print(f"[import] {name}")
+    if name in sys.modules:
+        _import_depth -= 1
+        return sys.modules[name]
+    try:
+        result = orig_import(name, globals, locals, fromlist, level)
+        _import_depth -= 1
+        return result
+    except ImportError:
+        dummy = DummyModule(name)
+        sys.modules[name] = dummy
+        _import_depth -= 1
+        return dummy
+    except Exception:
+        dummy = DummyModule(name)
+        sys.modules[name] = dummy
+        _import_depth -= 1
+        return dummy
+
+# ---------- execucao ----------
+def run_decode(target_path):
+    global final_payload, all_decoded_payloads
+
+    reset_state()
+    install_stubs()
+    install_hooks()
+
+    with open(target_path, "r", encoding="utf-8", errors="ignore") as f:
+        original_code = f.read()
+
+    print("[info] iniciando desofuscacao completa...")
+
+    candidates = []
+
+    print("\n[info] === Estrategia 1: Kodi puro ===")
+    try:
+        kodi_result = strategy_kodi(original_code, max_layers=20)
+        if kodi_result and len(kodi_result) > 100:
+            print(f"[info] Kodi puro: {len(kodi_result)} caracteres")
+            candidates.append(("kodi", kodi_result))
+    except Exception as e:
+        print(f"[info] erro na estrategia Kodi: {e}")
+
+    print("\n[info] === Estrategia 2: XOR com chave ===")
+    try:
+        xor_result = strategy_xor(original_code, max_layers=20)
+        if xor_result and len(xor_result) > 100:
+            print(f"[info] XOR: {len(xor_result)} caracteres")
+            candidates.append(("xor", xor_result))
+    except Exception as e:
+        print(f"[info] erro na estrategia XOR: {e}")
+
+    has_final = any(not is_still_obfuscated(c[1]) for c in candidates)
+    if not has_final:
+        print("\n[info] === Estrategia 3: execucao controlada ===")
+        try:
+            exec_result = strategy_exec(original_code, max_layers=5)
+            if exec_result and len(exec_result) > 100:
+                print(f"[info] exec: {len(exec_result)} caracteres")
+                candidates.append(("exec", exec_result))
+        except Exception as e:
+            print(f"[info] erro na estrategia exec: {e}")
+
+    result_to_return = None
+    if candidates:
+        print("\n[info] === Escolha do melhor resultado ===")
+        for name, code in candidates:
+            ofuscado = is_still_obfuscated(code)
+            print(f"[info] candidato '{name}': {len(code)} caracteres, ofuscado={ofuscado}")
+
+        final_candidates = [c for c in candidates if not is_still_obfuscated(c[1])]
+        if final_candidates:
+            best = max(final_candidates, key=lambda c: len(c[1]))
+            print(f"[info] escolhido: '{best[0]}' ({len(best[1])} caracteres, nao ofuscado)")
+            result_to_return = decode_hex_escapes(best[1])
+        else:
+            best = max(candidates, key=lambda c: len(c[1]))
+            print(f"[info] nenhum candidato final; usando o maior: '{best[0]}' ({len(best[1])} caracteres)")
+            result_to_return = decode_hex_escapes(best[1])
+
+    saved_result = result_to_return
+    reset_state()
+    final_payload = saved_result
+    return saved_result
+`;
+
+async function initPyodide() {
+  setStatus('Carregando runtime Python (Pyodide)…');
+  pyodide = await loadPyodide({
+    indexURL: 'https://cdn.jsdelivr.net/pyodide/v0.26.2/full/'
+  });
+  pyodide.setStdout({
+    write: (buf) => {
+      const text = new TextDecoder().decode(buf);
+      appendLog(text.replace(/\n$/, ''));
+      return buf.length;
+    }
+  });
+  pyodide.setStderr({
+    write: (buf) => {
+      const text = new TextDecoder().decode(buf);
+      appendLog('[stderr] ' + text.replace(/\n$/, ''));
+      return buf.length;
+    }
+  });
+  setStatus('Runtime pronto. Selecione um arquivo para desofuscar.', 'ok');
+}
+
+fileInput.addEventListener('change', () => {
+  const hasFile = fileInput.files && fileInput.files.length > 0;
+  decodeBtn.disabled = !hasFile;
+  clearBtn.disabled = !hasFile;
+  if (hasFile) {
+    originalFilename = fileInput.files[0].name;
+    setStatus('Arquivo selecionado: ' + originalFilename);
+  } else {
+    setStatus('Aguardando seleção de arquivo…');
+  }
+});
+
+decodeBtn.addEventListener('click', async () => {
+  const file = fileInput.files[0];
+  if (!file) return;
+
+  decodeBtn.disabled = true;
+  clearBtn.disabled = true;
+  downloadBtn.disabled = true;
+  decodedContent = null;
+  resultEl.textContent = 'Processando…';
+  logEl.textContent = '';
+  downloadInfo.textContent = '';
+
+  try {
+    if (!pyodide) {
+      await initPyodide();
+    }
+
+    setStatus('Lendo arquivo…');
+    const text = await file.text();
+
+    originalFilename = file.name;
+    pyodide.FS.writeFile('/input.py', text);
+
+    setStatus('Executando desofuscador…');
+    appendLog('[info] arquivo carregado: ' + file.name + ' (' + text.length + ' caracteres)');
+
+    pyodide.runPython(DECODE_SCRIPT);
+
+    const result = pyodide.runPython(`
+run_decode('/input.py')
+`);
+
+    if (result && result.length > 0) {
+      decodedContent = result;
+      decodedFilename = file.name.replace(/\.py$/i, '') + '_decodificado.py';
+      resultEl.textContent = decodedContent;
+      downloadBtn.disabled = false;
+      updateDownloadInfo();
+      setStatus('Desofuscação concluída! ' + decodedContent.length + ' caracteres.', 'ok');
+      appendLog('[info] payload final: ' + decodedContent.length + ' caracteres');
+    } else {
+      const fallback = pyodide.runPython('final_payload');
+      if (fallback && fallback.length > 0) {
+        decodedContent = fallback;
+        decodedFilename = file.name.replace(/\.py$/i, '') + '_decodificado.py';
+        resultEl.textContent = decodedContent;
+        downloadBtn.disabled = false;
+        updateDownloadInfo();
+        setStatus('Desofuscação concluída! ' + decodedContent.length + ' caracteres.', 'ok');
+        appendLog('[info] payload final (fallback): ' + decodedContent.length + ' caracteres');
+      } else {
+        resultEl.textContent = 'Nenhum payload foi capturado. Verifique o log acima.';
+        setStatus('Nenhum payload capturado.', 'warn');
+        downloadInfo.textContent = '';
+      }
+    }
+  } catch (err) {
+    console.error(err);
+    resultEl.textContent = 'Erro: ' + (err.message || err);
+    setStatus('Erro durante a desofuscação.', 'err');
+    appendLog('[erro] ' + (err.message || err));
+    downloadInfo.textContent = '';
+  } finally {
+    decodeBtn.disabled = false;
+    clearBtn.disabled = false;
+  }
+});
+
+clearBtn.addEventListener('click', () => {
+  fileInput.value = '';
+  decodeBtn.disabled = true;
+  clearBtn.disabled = true;
+  downloadBtn.disabled = true;
+  decodedContent = null;
+  logEl.textContent = 'Nenhuma execução ainda.';
+  resultEl.textContent = 'Nenhum resultado ainda.';
+  downloadInfo.textContent = '';
+  setStatus('Aguardando seleção de arquivo…');
+});
+
+downloadBtn.addEventListener('click', () => {
+  if (!decodedContent) return;
+  const nameToUse = keepOriginalName.checked ? originalFilename : decodedFilename;
+  const blob = new Blob([decodedContent], { type: 'text/plain;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = nameToUse;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+});
+
+initPyodide().catch((err) => {
+  console.error(err);
+  setStatus('Falha ao carregar o Pyodide: ' + (err.message || err), 'err');
+});
+</script>
+
+</body>
+</html>
